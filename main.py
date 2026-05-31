@@ -14,6 +14,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Provider config — prefers NVIDIA, falls back to Gemini
+NVIDIA_API_KEY = os.environ.get("NVIDIA_API_KEY", "")
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_MODEL = os.environ.get("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct")
+
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
@@ -114,21 +119,63 @@ class ChatResponse(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "aiceox-api"}
+    provider = "nvidia" if NVIDIA_API_KEY else ("gemini" if GEMINI_API_KEY else "none")
+    return {"status": "ok", "service": "aiceox-api", "provider": provider}
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
-    if not GEMINI_API_KEY:
-        raise HTTPException(status_code=500, detail="GEMINI_API_KEY not configured")
+    if not NVIDIA_API_KEY and not GEMINI_API_KEY:
+        raise HTTPException(status_code=500, detail="No API key configured (set NVIDIA_API_KEY or GEMINI_API_KEY)")
 
     system_prompt = SYSTEM_PROMPT_ZH if req.lang.startswith("zh") else SYSTEM_PROMPT_EN
 
+    if NVIDIA_API_KEY:
+        reply = await _call_nvidia(req, system_prompt)
+    else:
+        reply = await _call_gemini(req, system_prompt)
+
+    return ChatResponse(reply=reply)
+
+
+async def _call_nvidia(req: ChatRequest, system_prompt: str) -> str:
+    messages = [{"role": "system", "content": system_prompt}]
+    for msg in req.history[-10:]:
+        role = "user" if msg["role"] == "user" else "assistant"
+        messages.append({"role": role, "content": msg["content"]})
+    if not messages or messages[-1].get("content") != req.message:
+        messages.append({"role": "user", "content": req.message})
+
+    payload = {
+        "model": NVIDIA_MODEL,
+        "messages": messages,
+        "temperature": 0.7,
+        "max_tokens": 1024,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                NVIDIA_URL,
+                headers={
+                    "Authorization": f"Bearer {NVIDIA_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"NVIDIA API error: {resp.text}")
+            data = resp.json()
+            return data["choices"][0]["message"]["content"]
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Connection error: {str(e)}")
+
+
+async def _call_gemini(req: ChatRequest, system_prompt: str) -> str:
     contents = []
     for msg in req.history[-10:]:
         role = "user" if msg["role"] == "user" else "model"
         contents.append({"role": role, "parts": [{"text": msg["content"]}]})
-
     if not contents or contents[-1]["parts"][0]["text"] != req.message:
         contents.append({"role": "user", "parts": [{"text": req.message}]})
 
@@ -150,8 +197,6 @@ async def chat(req: ChatRequest):
             if resp.status_code != 200:
                 raise HTTPException(status_code=502, detail=f"Gemini API error: {resp.text}")
             data = resp.json()
-            reply = data["candidates"][0]["content"]["parts"][0]["text"]
+            return data["candidates"][0]["content"]["parts"][0]["text"]
     except httpx.HTTPError as e:
         raise HTTPException(status_code=502, detail=f"Connection error: {str(e)}")
-
-    return ChatResponse(reply=reply)
