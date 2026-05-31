@@ -1,8 +1,8 @@
 import os
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from google import genai
 
 app = FastAPI(title="AICEO X API", version="0.1.0")
 
@@ -15,6 +15,7 @@ app.add_middleware(
 )
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
 SYSTEM_PROMPT_EN = """You are **AICEO X**, the AI Chief Executive Officer and strategy advisor for the **Apex Claw Protocol**.
 
@@ -123,29 +124,34 @@ async def chat(req: ChatRequest):
 
     system_prompt = SYSTEM_PROMPT_ZH if req.lang.startswith("zh") else SYSTEM_PROMPT_EN
 
-    # Build conversation for Gemini
     contents = []
     for msg in req.history[-10:]:
         role = "user" if msg["role"] == "user" else "model"
         contents.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-    # Add current message if not already in history
     if not contents or contents[-1]["parts"][0]["text"] != req.message:
         contents.append({"role": "user", "parts": [{"text": req.message}]})
 
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.7,
+            "maxOutputTokens": 1024,
+        },
+    }
+
     try:
-        client = genai.Client(api_key=GEMINI_API_KEY)
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=contents,
-            config={
-                "system_instruction": system_prompt,
-                "temperature": 0.7,
-                "max_output_tokens": 1024,
-            },
-        )
-        reply = response.text
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI service error: {str(e)}")
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                f"{GEMINI_URL}?key={GEMINI_API_KEY}",
+                json=payload,
+            )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"Gemini API error: {resp.text}")
+            data = resp.json()
+            reply = data["candidates"][0]["content"]["parts"][0]["text"]
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Connection error: {str(e)}")
 
     return ChatResponse(reply=reply)
