@@ -18,14 +18,17 @@ function doPost(e) {
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
     var data = JSON.parse(e.postData.contents);
     
-    // 如果是第一次（Sheet 是空的），加上標題列
+    // 如果是第一次（Sheet 是空的），加上標題列 + 全域黑底白字
     if (sheet.getLastRow() === 0) {
       sheet.appendRow(['時間 Timestamp', '角色 Role', '內容 Content', '語言 Lang']);
+      // 整個 Sheet 設為黑底白字
+      var allRange = sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns());
+      allRange.setBackground('#000000');
+      allRange.setFontColor('#ffffff');
       // 格式化標題列
       var headerRange = sheet.getRange(1, 1, 1, 4);
       headerRange.setFontWeight('bold');
-      headerRange.setBackground('#000000');
-      headerRange.setFontColor('#ffffff');
+      headerRange.setFontColor('#22d3ee');
       sheet.setColumnWidth(1, 180);
       sheet.setColumnWidth(2, 100);
       sheet.setColumnWidth(3, 600);
@@ -41,7 +44,10 @@ function doPost(e) {
       var content = msg.content || '';
       var lang = data.lang || 'en';
       sheet.insertRowAfter(1);
-      sheet.getRange(2, 1, 1, 4).setValues([[timestamp, role, content, lang]]);
+      var newRow = sheet.getRange(2, 1, 1, 4);
+      newRow.setValues([[timestamp, role, content, lang]]);
+      newRow.setBackground('#000000');
+      newRow.setFontColor('#ffffff');
     }
     
     return ContentService.createTextOutput(
