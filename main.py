@@ -32,8 +32,10 @@ NVIDIA_MODEL = os.environ.get("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
-HOST_KEY = os.environ.get("AICEOX_HOST_KEY", "apex2026")
-DATA_DIR = Path(os.environ.get("AICEOX_DATA_DIR", "/home/ubuntu/aiceox-api/data"))
+HOST_KEY = os.environ.get("AICEOX_HOST_KEY", "")
+if not HOST_KEY:
+    logger.warning("AICEOX_HOST_KEY not set — host features disabled")
+DATA_DIR = Path(os.environ.get("AICEOX_DATA_DIR", "./data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Google Sheet webhook URL (set via env var)
