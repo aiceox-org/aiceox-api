@@ -24,7 +24,7 @@ function doPost(e) {
       // 格式化標題列
       var headerRange = sheet.getRange(1, 1, 1, 4);
       headerRange.setFontWeight('bold');
-      headerRange.setBackground('#1e40af');
+      headerRange.setBackground('#000000');
       headerRange.setFontColor('#ffffff');
       sheet.setColumnWidth(1, 180);
       sheet.setColumnWidth(2, 100);
